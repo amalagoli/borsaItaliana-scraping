@@ -33,3 +33,9 @@ coverage.xml
 
 # OS
 Thumbs.db
+
+# Proton IDE Workspace
+*.code-workspace
+
+# UV
+uv.lock

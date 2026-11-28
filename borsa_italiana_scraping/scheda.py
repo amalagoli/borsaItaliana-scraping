@@ -292,6 +292,9 @@ def _estrai_valuta(soup: BeautifulSoup, lingua: str) -> tuple[str, str | None]:
     se coincide esattamente con la cella; la denominazione si legge a parte, con
     :func:`_estrai_valuta_denominazione`. Senza righe di negoziazione resta il default EUR.
     """
+
+    __VALUTA_DEFAULT = None
+
     etichette = [
         "Negotiation Currency",
         "Negotiation currency",
@@ -307,9 +310,12 @@ def _estrai_valuta(soup: BeautifulSoup, lingua: str) -> tuple[str, str | None]:
         # Formato "EUR/EUR" → negoziazione/liquidazione
         if "/" in val:
             parti = [p.strip() for p in val.split("/")]
-            neg = parti[0] if len(parti[0]) == 3 and parti[0].isalpha() else "EUR"
+            # Non userei il default a 'EUR' perche' se la valuta non viene trovata
+            # per una obbligazione non EU il risultato e' errato. P.es. isin = 'US912803GY33'
+            neg = parti[0] if len(parti[0]) == 3 and parti[0].isalpha() else __VALUTA_DEFAULT
             liq = parti[1] if len(parti) > 1 and len(parti[1]) == 3 and parti[1].isalpha() else None
-            return neg, liq if liq != neg else None
+            return neg, liq  # Riempi i valori anche se le valute sono identiche.
+            # return neg, liq if liq != neg else None
         if len(val) == 3 and val.isalpha():
             return val, None
     return "EUR", None
@@ -425,8 +431,10 @@ def ottieni_scheda(
             except Exception:  # noqa: BLE001, S110 - best-effort fallback, the error below is explicit
                 pass
 
-        if prezzo is None:
-            raise DatiNonDisponibili(f"Impossibile estrarre il prezzo dalla pagina scheda di '{isin}'")
+        # AM: Non fermeri il processo solo perche' non esiste un prezzo.
+        # Il resto della schea e' ancora utile.
+        # if prezzo is None:
+        #    raise DatiNonDisponibili(f"Impossibile estrarre il prezzo dalla pagina scheda di '{isin}'")
 
         # Variazione %
         variazione_str = _trova_valore(
@@ -456,6 +464,9 @@ def ottieni_scheda(
         massimo_anno = _parsa_numero(
             max_anno_raw.split("-")[0].strip() if max_anno_raw and "-" in max_anno_raw else (max_anno_raw or ""), lingua
         )
+        clearing_settlement = _trova_valore(soup, ["Clearing/Settlement"])
+        val = _trova_valore(soup, ["First Coupon Date", "Data Stacco prima Cedola"])
+        data_prima_cedola = _parsa_data(val, lingua) if val else None
 
         # Costruisci il risultato base
         scheda = SchedaStrumento(
@@ -475,6 +486,8 @@ def ottieni_scheda(
             massimo_giorno=massimo_giorno,
             minimo_anno=minimo_anno,
             massimo_anno=massimo_anno,
+            clearing_settlement=clearing_settlement,
+            data_prima_cedola=data_prima_cedola,
         )
 
         # Campi specifici per obbligazioni
@@ -482,14 +495,18 @@ def ottieni_scheda(
             _arricchisci_obbligazione(scheda, soup, lingua)
             # Alcuni mercati (es. EuroTLX) non mostrano emittente/scadenza nella
             # pagina scheda: integra da dati-completi riempiendo solo i campi mancanti.
-            if scheda.emittente is None or scheda.scadenza is None:
-                if soup_dc is None:
-                    try:
-                        soup_dc = _scarica_dati_completi(isin, tipo, lingua, sessione, mic, url_finale=url_finale)
-                    except Exception:  # noqa: BLE001 - optional integration, missing fields stay None
-                        soup_dc = None
-                if soup_dc is not None:
-                    _integra_obbligazione_da_dati_completi(scheda, soup_dc, lingua)
+            # if scheda.emittente is None or scheda.scadenza is None:
+            #
+            # AM: rimosso il test per prezzi non trovati. Forza lo scaricamento dati completi
+            #     per avere maggiori dati.
+            #
+            if soup_dc is None:
+                try:
+                    soup_dc = _scarica_dati_completi(isin, tipo, lingua, sessione, mic, url_finale=url_finale)
+                except Exception:
+                    soup_dc = None
+            if soup_dc is not None:
+                _integra_obbligazione_da_dati_completi(scheda, soup_dc, lingua)
             _correggi_secolo_scadenza(scheda)
 
         # Campi specifici per azioni
@@ -589,6 +606,7 @@ def _integra_obbligazione_da_dati_completi(
         "emittente",
         "tipo_bond",
         "lotto_minimo",
+        # "descrizione",
         "descrizione_payout",
         "frequenza_cedola",
         "convenzione_giorni",
@@ -598,6 +616,16 @@ def _integra_obbligazione_da_dati_completi(
         "prezzo_riferimento",
         "data_prezzo_riferimento",
         "data_primo_giorno",
+        # AM: nuovi dati aggiunti.
+        "volume_totale",
+        "codice_strumento",
+        "modalita_esecuzione",
+        "modalita_negoziazione",
+        "volume_totale",
+        "prezzo_ufficiale",
+        "data_prezzo_ufficiale",
+        "valuta_liquidazione",
+        "valuta",
     )
     backup = {c: getattr(scheda, c, None) for c in campi}
     _arricchisci_obbligazione(scheda, soup_dc, lingua)
@@ -612,6 +640,7 @@ def _arricchisci_obbligazione(
     lingua: str,
 ) -> None:
     """Popola i campi specifici per obbligazioni."""
+
     # Rendimento lordo
     val = _trova_valore(
         soup,
@@ -714,6 +743,19 @@ def _arricchisci_obbligazione(
     val = _trova_valore(soup, etichette_scadenza, esatta=True) or _trova_valore(soup, etichette_scadenza)
     scheda.scadenza = _parsa_data_scheda(val, lingua) if val else None
 
+    # Modalità di esecuzione
+    val = _trova_valore(
+        soup, ["Modalità di esecuzione", "modalità di esecuzione", "Method of execution", "method of execution"]
+    )
+    scheda.modalita_esecuzione = val
+
+    # Descsrizione
+    val = _trova_valore(
+        soup,
+        ["Descrizione", "descrizione", "Description", "description"],
+    )
+    # scheda.descrizione = val
+
     # Emittente
     val = _trova_valore(
         soup,
@@ -728,14 +770,28 @@ def _arricchisci_obbligazione(
     # Tipo bond (coupon type)
     val = _trova_valore(
         soup,
-        [
-            "Coupon Type",
-            "Tipo Cedola",
-            "Bond Type",
-            "Tipo Obbligazione",
-        ],
+        ["Coupon Type", "Tipo Cedola", "Bond Type", "Tipo Obbligazione", "Tipo Bond"],
     )
     scheda.tipo_bond = val
+
+    # AM: nuova aggiunta.
+    # Codice obbligazione
+    val = _trova_valore(soup, ["Codice Strumento", "Instrument ID"])
+    scheda.codice_strumento = val
+
+    # AM: nuova aggiunta.
+    # Modalita' di negoziazione
+    val = _trova_valore(
+        soup,
+        [
+            "Modalità di Negoziazione",
+            "Modalit&agrave; di Negoziazione",
+            "Modalit\\&agrave; di Negoziazione",
+            "Modalit\\&agrave\\; di Negoziazione",
+            "Trading Type",
+        ],
+    )
+    scheda.modalita_negoziazione = val
 
     # Lotto minimo
     val = _trova_valore(
@@ -821,6 +877,53 @@ def _arricchisci_obbligazione(
         ],
     )
     scheda.tipologia = val
+
+    # Volume
+    val = _trova_valore(
+        soup,
+        [
+            "Volume totale",
+            "Volume Totale",
+            "Total Quantity",
+        ],
+    )
+    scheda.volume_totale = _parsa_numero(val, lingua) if val else None
+
+    # AM: nuova aggiunta.
+    # Turnover
+    val = _trova_valore(
+        soup,
+        [
+            "Turnover",
+            "Controvalore",
+        ],
+    )
+    scheda.controvalore = _parsa_numero(val, lingua) if val else None
+
+    # AM: nuova aggiunta.
+    # Prezzo Ufficiale
+    val = _trova_valore(
+        soup,
+        [
+            "Prezzo ufficiale",
+            "Prezzo Ufficiale",
+            "Official Close",
+        ],
+    )
+    scheda.prezzo_ufficiale = _parsa_numero(val, lingua) if val else None
+
+    # AM: nuova aggiunta.
+    # Data prezzo di riferimento
+    val = _trova_valore(
+        soup,
+        [
+            "Official Close Date",
+            "Data Prezzo Ufficiale",
+            "Data Pr Ufficiale",
+            "Close Date",
+        ],
+    )
+    scheda.data_prezzo_ufficiale = _parsa_data_scheda(val, lingua) if val else None
 
     # Prezzo di riferimento
     val = _trova_valore(

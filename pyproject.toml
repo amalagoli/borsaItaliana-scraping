@@ -51,3 +51,8 @@ target-version = ["py311"]
 markers = [
     "integration: test di integrazione con richieste reali al sito",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

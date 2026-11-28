@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import urllib
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -15,6 +16,8 @@ from .eccezioni import DatiNonDisponibili
 from .scheda import _parsa_data
 from .sessione import Sessione
 from .tipi import StrumentoGreenSocial, StrumentoLista
+
+_URL_BORSA_ITALIANA = "https://www.borsaitaliana.it"
 
 # URL delle liste
 _URL_LISTA_BTP = "https://www.borsaitaliana.it/borsa/obbligazioni/mot/btp/lista.html"
@@ -74,6 +77,37 @@ def _estrai_isin_da_link(cella: BeautifulSoup) -> str | None:
     testo = _pulisci(cella.get_text()).upper()
     match = isin_re.search(testo)
     return match.group(1) if match else None
+
+
+def _estrai_link_for_isin(cella: BeautifulSoup) -> str | None:
+    """Estrae il link per un dato isin
+
+    L'ISIN ha formato: 2 lettere paese + 9 alfanumerici + 1 check digit.
+    Usiamo un pattern più restrittivo per evitare falsi positivi
+    (es. "OBBLIGAZIONI" che ha 12 lettere maiuscole).
+    """
+    # Pattern ISIN: esattamente 2 lettere + 10 tra cui almeno 1 cifra, con word boundary
+    isin_re = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
+
+    # Rimosso la conversion .upper .lower perche' rende i links non funzionanti.
+    link = cella.find("a")
+    if link:
+        href = str(link.get("href", ""))  # .upper()
+        match = isin_re.search(href)
+        if match:
+            return _URL_BORSA_ITALIANA + href  # .lower()
+    # Fallback: tutti i link nella cella
+    for link in cella.find_all("a"):
+        href = str(link.get("href", ""))  # .upper()
+        match = isin_re.search(href)
+        if match:
+            return _URL_BORSA_ITALIANA  # + href.lower()
+    # Fallback: testo della cella
+    # testo = _pulisci(cella.get_text()).upper()
+    # match = isin_re.search(testo)
+    # if match:
+    #    return match.group(1)
+    return None
 
 
 def _estrai_mic_da_link(cella: BeautifulSoup, fallback: str = "MOTX") -> str:
@@ -140,14 +174,19 @@ def _estrai_strumenti(
         if not celle:
             continue
 
-        isin = None
+        isin: str | None = None
+        isin_link: str | None = None
         if idx_isin is not None and idx_isin < len(celle):
             isin = _estrai_isin_da_link(celle[idx_isin])
+            isin_link = _estrai_link_for_isin(celle[idx_isin])
         if not isin:
+            # Prova dal primo link nella riga
             isin = _estrai_isin_da_link(riga)
+            isin_link = _estrai_link_for_isin(celle[idx_isin])
         if not isin:
             continue
-
+        # MIC dal link
+        mic = _estrai_mic_da_link(riga)
         nome = ""
         if idx_nome is not None and idx_nome < len(celle):
             nome = _pulisci(celle[idx_nome].get_text())
@@ -175,12 +214,7 @@ def _estrai_strumenti(
 
         risultati.append(
             StrumentoLista(
-                isin=isin,
-                nome=nome,
-                ultimo_prezzo=prezzo,
-                cedola=cedola,
-                scadenza=scadenza,
-                mic=_estrai_mic_da_link(riga),
+                isin=isin, nome=nome, ultimo_prezzo=prezzo, cedola=cedola, scadenza=scadenza, mic=mic, link=isin_link
             )
         )
 
@@ -224,11 +258,14 @@ def _estrai_green_social(
         if not celle:
             continue
 
-        isin = None
+        isin: str | None = None
+        isin_link: str | None = None
         if idx_isin is not None and idx_isin < len(celle):
             isin = _estrai_isin_da_link(celle[idx_isin])
+            isin_link = _estrai_link_for_isin(celle[idx_isin])
         if not isin:
             isin = _estrai_isin_da_link(riga)
+            isin_link = _estrai_link_for_isin(riga)
         if not isin:
             continue
 
@@ -244,6 +281,7 @@ def _estrai_green_social(
                 mic=_estrai_mic_da_link(riga),
                 emittente=_valore_colonna(celle, idx_emittente),
                 tipologia_emissione=_valore_colonna(celle, idx_tipologia),
+                link=isin_link,
             )
         )
 
@@ -260,7 +298,10 @@ def _ha_pagina_successiva(soup: BeautifulSoup, pagina: int) -> bool | None:
     if paginatore is None:
         return None
 
-    successiva = re.compile(rf"[?&]page={pagina + 1}(?:&|$)")
+    # successiva = re.compile(rf"[?&]page={pagina + 1}(?:&|$)")
+    # Occorre ampliare il pattern matching per catturare stringhe come:  &amp;page=2')">2</a>
+    # Serve per leggere le liste dei risultati della ricerca avanzata com in ricerca_mot.
+    successiva = re.compile(rf"([?&]|&amp;)page={pagina + 1}(?:&|$|')")
     return any(successiva.search(str(link.get("href", ""))) for link in paginatore.find_all("a"))
 
 
@@ -300,6 +341,12 @@ def _scarica_lista(
         risultati: list[T] = []
         isin_visti: set[str] = set()
 
+        # Scomponi parametri: queso serve per raccogliere le schede
+        # delle ricerche parametrizzate.
+        _url_parsed = urllib.parse.urlparse(url)
+        _url = _url_parsed.scheme + "://" + _url_parsed.netloc + _url_parsed.path
+        parametri = {name: item for name, item in urllib.parse.parse_qsl(_url_parsed.query, keep_blank_values=True)}
+
         pagina = 1
 
         while True:
@@ -307,12 +354,12 @@ def _scarica_lista(
             if pagina > 1 and pausa_tra_pagine > 0:
                 time.sleep(pausa_tra_pagine)
 
-            parametri = {"lang": lingua}
+            parametri["lang"] = lingua
 
             if pagina > 1:
                 parametri["page"] = str(pagina)
 
-            soup = sessione.get_html(url, params=parametri)
+            soup = sessione.get_html(_url, parametri)
 
             tabella = soup.find("table")
 
