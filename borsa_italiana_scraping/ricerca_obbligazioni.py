@@ -4,9 +4,12 @@ import datetime
 from dataclasses import asdict, dataclass
 from urllib.parse import urlencode
 
+import dateparser as dp
+
 from .lista import _MAX_PAGINE_LISTA, _PAUSA_TRA_PAGINE, _estrai_strumenti, _scarica_lista
 from .sessione import Sessione
-from .tipi import StrumentoLista
+
+# from .tipi import StrumentoLista
 
 # __URL_BIT_SEARCH_SAMPLE = "https://www.borsaitaliana.it/borsa/obbligazioni/advanced-search.html?market=MOT&typology=CRP&structure=1&type=5&expirydatefrom=31/12/2026&expirydateto=30/11/2031&issuer=1634&country=92&lot=1000&currency=EUR&callable=N&subordination=2&bondSectorization=ESG%20Green%20/%20Environmental,ESG%20General,ESG%20Social&lang=it"
 __URL_MOT_RICERCA_EN = "https://www.borsaitaliana.it/borsa/obbligazioni/advanced-search.html"
@@ -119,7 +122,7 @@ class RicercaMOT:
     #     lista_opzioni_mot()['Valuta']
     #
     # Il valore di default e' "EUR"
-    currency: str | None = ("EUR",)
+    currency: str | None = "EUR"
     # ------------------------------ #
     # Rimborso Anticipato
     #     lista_opzioni_mot()['Rimborso Anticipato']
@@ -153,9 +156,9 @@ class RicercaMOT:
 # 		var typology = composeUrl("typology", typologyValue);
 # 		    var stuctureValue = (document.getElementById('structures')).value;
 # 		var structure = composeUrl("structure",stuctureValue);
-# 		    var datefromValue = (document.getElementById('altExpirationDateFrom')).value;
+# 		    var datefromValue = (document.getElementById('altexpirydatefrom')).value;
 # 		var expirydatefrom =  composeUrl("expirydatefrom", datefromValue);
-# 		    var datetoValue =(document.getElementById('altExpirationDateTo')).value;
+# 		    var datetoValue =(document.getElementById('altexpirydateto')).value;
 # 		var expirydateto = composeUrl("expirydateto",datetoValue);
 # 		    var issuerValue = (document.getElementById('issuers')).value;
 # 		var issuer = composeUrl("issuer",issuerValue);
@@ -219,17 +222,26 @@ def lista_opzioni_mot(sessione: Sessione | None = None, lingua: str = "it") -> d
             _vals = [v for v in _values[nl] if (v != "") and (v.find("Cerca") < 0)]
             if _vals:
                 _opts_dict_tmp = {
-                    "option": _opt_name,
-                    "option_element": __OPTIONS_LABELS.get(_opt_name),
-                    "option_label": _opt_sel,
+                    "opzione": _opt_name,
+                    "elemento_opzione": __OPTIONS_LABELS.get(_opt_name),
+                    "titolo_opzione": _opt_sel,
                     "selection_label": _opt_type,
                     "selection": _vals,
                 }
                 _d_options[_opt_name] = _opts_dict_tmp
+        _d_out = {
+            k: {
+                "opzione": d["opzione"],
+                "elemento_url": d["elemento_opzione"],
+                "elemento_js": d["titolo_opzione"],
+                "selezione": dict(zip(d["selection_label"], d["selection"])),
+            }
+            for k, d in _d_options.items()
+        }
+        return _d_out
     finally:
         if _sessionelocale:
             _sessione.chiudi()
-    return _d_options
 
 
 def _costruisci_url_ricerca_mot(parametri_ricerca: RicercaMOT | None = None) -> str:
@@ -241,6 +253,22 @@ def _costruisci_url_ricerca_mot(parametri_ricerca: RicercaMOT | None = None) -> 
     if parametri_ricerca is None:
         search_url = url_base  # + "?page={page_num}"
     else:
+        if isinstance(parametri_ricerca.bondSectorization, list):
+            _bsect = ",".join([p.strip() for p in parametri_ricerca.bondSectorization])
+            parametri_ricerca.bondSectorization = _bsect
+        if isinstance(parametri_ricerca.expirydatefrom, datetime.datetime):
+            parametri_ricerca.expirydatefrom = parametri_ricerca.expirydatefrom.stftime("%d/%m/%Y")
+        if isinstance(parametri_ricerca.expirydatefrom, str):
+            parametri_ricerca.expirydatefrom = dp.parse(
+                parametri_ricerca.expirydatefrom, date_formats=["%Y-%m-%d", "%Y%m%d"]
+            ).strftime("%d/%m/%Y")
+        if isinstance(parametri_ricerca.expirydateto, str):
+            parametri_ricerca.expirydateto = dp.parse(
+                parametri_ricerca.expirydateto, date_formats=["%Y-%m-%d", "%Y%m%d"]
+            ).strftime("%d/%m/%Y")
+        if isinstance(parametri_ricerca.expirydateto, datetime.datetime):
+            parametri_ricerca.expirydateto = parametri_ricerca.expirydatefrom.stftime("%d/%m/%Y")
+
         _search_opts = {k: v for k, v in asdict(parametri_ricerca).items() if v not in [None, "", [], {}]}
         # search_opts = dict(search_opts, page="{page_num}")
         params_str = urlencode(_search_opts)

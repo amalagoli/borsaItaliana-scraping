@@ -1,6 +1,7 @@
 """Ricerca obbligazioni EuroTLX"""
 
 import datetime
+import dateparser as dp
 from dataclasses import asdict, dataclass
 from urllib.parse import urlencode
 
@@ -83,10 +84,10 @@ class RicercaETLX:
     # ------------------------------ #
     # ------------------------------ #
     # Data Scadenza minima in forma YYYYMMDD: p.es. 20271130
-    expirydatefrom: datetime.date | None = None
+    expirationDateFrom: datetime.date | None = None
     # ------------------------------ #
     # Data Scadenza massima in forma YYYYMMDD: p.es. 20271130
-    expirydateto: datetime.date | None = None
+    expirationDateTo: datetime.date | None = None
     # ------------------------------ #
 
 
@@ -122,17 +123,26 @@ def lista_opzioni_etlx(sessione: Sessione | None = None, lingua: str = "it") -> 
             _vals = [v.strip() for v in _values[nl] if (v != "") and (v.find("Cerca") < 0)]
             if _vals:
                 _opts_dict_tmp = {
-                    "option": _opt_name,
-                    "option_element": __OPTIONS_LABELS.get(_opt_name),
-                    "option_label": _opt_sel,
+                    "opzione": _opt_name,
+                    "elemento_opzione": __OPTIONS_LABELS.get(_opt_name),
+                    "titolo_opzione": _opt_sel,
                     "selection_label": _opt_type,
                     "selection": _vals,
                 }
                 _d_options[_opt_name] = _opts_dict_tmp
+        _d_out = {
+            k: {
+                "opzione": d["opzione"],
+                "elemento_url": d["elemento_opzione"],
+                "elemento_js": d["titolo_opzione"],
+                "selezione": dict(zip(d["selection_label"], d["selection"])),
+            }
+            for k, d in _d_options.items()
+        }
+        return _d_out
     finally:
         if _sessionelocale:
             _sessione.chiudi()
-    return _d_options
 
 
 # ?category=BOT&expirationDateFrom=20271130&expirationDateTo=20321130&currency=EUR&lang=it
@@ -142,6 +152,22 @@ def _costruisci_url_ricerca_etlx(parametri_ricerca: RicercaETLX | None = None) -
     if parametri_ricerca is None:
         _search_url = __URL_ETLX_RISULTATI_BASE
     else:
+        if isinstance(parametri_ricerca.bondSectorization, list):
+            _bsect = ",".join([p.strip() for p in parametri_ricerca.bondSectorization])
+            parametri_ricerca.bondSectorization = _bsect
+        if isinstance(parametri_ricerca.expirationDateFrom, datetime.datetime):
+            parametri_ricerca.expirationDateFrom = parametri_ricerca.expirationDateFrom.stftime("%Y%m%d")
+        if isinstance(parametri_ricerca.expirationDateFrom, str):
+            parametri_ricerca.expirationDateFrom = dp.parse(
+                parametri_ricerca.expirationDateFrom, date_formats=["%Y-%m-%d", "%Y%m%d"]
+            ).strftime("%Y%m%d")
+        if isinstance(parametri_ricerca.expirationDateTo, str):
+            parametri_ricerca.expirationDateTo = dp.parse(
+                parametri_ricerca.expirationDateTo, date_formats=["%Y-%m-%d", "%Y%m%d"]
+            ).strftime("%Y%m%d")
+        if isinstance(parametri_ricerca.expirationDateTo, datetime.datetime):
+            parametri_ricerca.expirationDateTo = parametri_ricerca.expirationDateFrom.stftime("%Y%m%d")
+
         _search_opts = {k: v for k, v in asdict(parametri_ricerca).items() if v not in [None, "", [], {}]}
         _search_url = __URL_ETLX_RISULTATI_BASE + "?" + urlencode(_search_opts)
     return _search_url

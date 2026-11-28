@@ -1,7 +1,7 @@
 """Scraping delle liste strumenti (BTP, BOT, ecc.) da Borsa Italiana."""
 
-from dataclasses import asdict
 import urllib
+from dataclasses import asdict
 
 from borsa_italiana_scraping.lista_mot import catalogo_mot
 from borsa_italiana_scraping.ricerca_etlx import (
@@ -10,7 +10,12 @@ from borsa_italiana_scraping.ricerca_etlx import (
     lista_opzioni_etlx,
     lista_ricerca_etlx,
 )
-from borsa_italiana_scraping.ricerca_obbligazioni import RicercaMOT, lista_opzioni_mot, lista_ricerca_mot
+from borsa_italiana_scraping.ricerca_obbligazioni import (
+    RicercaMOT,
+    _costruisci_url_ricerca_mot,
+    lista_opzioni_mot,
+    lista_ricerca_mot,
+)
 from borsa_italiana_scraping.scheda import ottieni_scheda
 from borsa_italiana_scraping.sessione import Sessione
 
@@ -82,45 +87,78 @@ if do_cat:
 
     # ---------------------------------------------------------------------------- #
     # SCARICA RICERCA SU MOT
+
+
+DO_MOT: bool = False
+if DO_MOT:
     d_opzioni_mot = lista_opzioni_mot(sessione=s_bit)
 
-do_mot: bool = False
-if do_mot:
     parametri_ricerca_mot = RicercaMOT()
-    parametri_ricerca_mot.market = "EXTRAMOT"
+    parametri_ricerca_mot.market = "EXTRAMOT"  #    EXTRAMOT    Euronext Access Milan
+    parametri_ricerca_mot.typology = "CRP"  #       CRP         Corporate
+    parametri_ricerca_mot.structure = 1  #          1           Plain Vanilla
+    parametri_ricerca_mot.issuer = None  #          1108        Telekom Finanzmanagement
+    parametri_ricerca_mot.country = None  #         13          Austria
+    parametri_ricerca_mot.lot = "100000"
+    parametri_ricerca_mot.subordination = 2  #      2           Subordinazione: No
     parametri_ricerca_mot.currency = "EUR"
+    parametri_ricerca_mot.expirydatefrom = "2026-11-30"
+    parametri_ricerca_mot.expirydateto = "2031-12-31"
+    parametri_ricerca_mot.bondSectorization = None  # Example: ["ESG General", "ESG Social"]
 
-    mot_ricerca_listings = lista_ricerca_mot(parametri_ricerca_mot, sessione=s_bit)
+    url_ricerca_mot = _costruisci_url_ricerca_mot(parametri_ricerca_mot)
+
+    mot_ricerca_listings = lista_ricerca_mot(parametri_ricerca_mot, lingua="it", sessione=s_bit)
     print(len(mot_ricerca_listings["risultati"]))
+    #  mot_ricerca_listings
+    # {'parametri': RicercaMOT(market='EXTRAMOT', typology='CRP', structure=1, type=None, expirydatefrom='01/12/2026', expirydateto='31/12/2026', issuer='1108', country=13, lot=100000, currency='EUR', callable=None, subordination=2, bondSectorization=None),
+    # 'risultati': [StrumentoLista(isin='XS1405762805', nome='Telekom Finm Tf 1,5% Dc26 Call Eur', ultimo_prezzo=None, cedola=Decimal('1.50'), scadenza=datetime.date(2026, 12, 7), mic='MOTX', link='https://www.borsaitaliana.it/borsa/search/scheda.html?code=XS1405762805&mic=XMOT&lang=it')]}
+
 # ---------------------------------------------------------------------------- #
 
 # ---------------------------------------------------------------------------- #
 # SCARICA RICERCA SU ETLX
-do_etlx: bool = False
-if do_etlx:
-    d_etlx_opzioni = lista_opzioni_etlx()
+d_etlx_opzioni = lista_opzioni_etlx()
+
+DO_ETLX: bool = False
+if DO_ETLX:
 
     opzioni_ricerca_etlx = RicercaETLX()
-    opzioni_ricerca_etlx.category = "T-BONDS"
-    opzioni_ricerca_etlx.currency = "USD"
+    opzioni_ricerca_etlx.category = None  # "CORPORATE_BONDS"
+    opzioni_ricerca_etlx.currency = "EUR"
+    opzioni_ricerca_etlx.bondSectorization = ["ESG General", "ESG Social"]
+    opzioni_ricerca_etlx.expirationDateFrom = "2027-12-31"
+    opzioni_ricerca_etlx.expirationDateTo = "2031-12-31"
 
     query_url = _costruisci_url_ricerca_etlx(opzioni_ricerca_etlx)
 
     etlx_ricerca_listings = lista_ricerca_etlx(opzioni_ricerca_etlx, sessione=s_bit)
+    print([f.scadenza.strftime("%Y-%m-%d") for f in etlx_ricerca_listings["risultati"]])
     # ---------------------------------------------------------------------------- #
 
-do_scheda: bool = True
-if do_scheda:
-    isin_us_bond = "US912803GY33"
+DO_SCHEDA: bool = True
+if DO_SCHEDA:
+    opzioni_ricerca_bond = RicercaETLX()
+    opzioni_ricerca_bond.category = "T-BONDS"  # "CORPORATE_BONDS"
+    opzioni_ricerca_bond.currency = "USD"
+    opzioni_ricerca_bond.bondSectorization = None
+    opzioni_ricerca_bond.expirationDateFrom = None
+    opzioni_ricerca_bond.expirationDateTo = None
 
-    url_us_bond = [s.link for s in etlx_ricerca_listings["risultati"] if s.isin == isin_us_bond]
+    query_url = _costruisci_url_ricerca_etlx(opzioni_ricerca_bond)
 
-    scheda_us_bond = ottieni_scheda(
-        isin=isin_us_bond,
+    etlx_tbond_listings = lista_ricerca_etlx(opzioni_ricerca_bond, sessione=s_bit)
+    print([f.scadenza.strftime("%Y-%m-%d") for f in etlx_tbond_listings["risultati"]])
+    isin_bond: str = "US912803GY33"
+
+    url_bond = next(s.link for s in etlx_tbond_listings["risultati"] if s.isin == isin_bond)
+
+    scheda_bond = ottieni_scheda(
+        isin=isin_bond,
         # mic="MOTX",
         # platform="ETLX",
-        url_diretto=url_us_bond[0],
+        url_diretto=url_bond,
         lingua="it",
         sessione=s_bit,
     )
-    print(scheda_us_bond)
+    print(scheda_bond)
