@@ -17,7 +17,7 @@ _MOT_MARKETS_URLS = {
     "Domestic MOT": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/obbligazioni-euro/lista.html",
     "Euro MOT": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/euro-obbligazioni/lista.html",
     "BOT": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/bot/lista.html",
-    "BTP": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/bot/lista.html",
+    "BTP": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/btp/lista.html",
     "CCT": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/cct/lista.html",
     "CTZ": "https://www.borsaitaliana.it/borsa/obbligazioni/mot/ctz/lista.html",
     "Green & Social Bond": "https://www.borsaitaliana.it/borsa/obbligazioni/green-e-social-bond/lista.html",
