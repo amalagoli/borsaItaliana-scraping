@@ -124,12 +124,12 @@ def _estrai_mic_da_link(cella: BeautifulSoup, fallback: str = "MOTX") -> str:
 
     for link in cella.find_all("a"):
         href = str(link.get("href", ""))
-        if href.find("/scheda/") > -1:
-            match = re.search(r"MIC=([A-Z]{4})&", href.upper())
-        else:
-            match = re.search(r"-([A-Z]{4})\.html", href.upper())
-        if match:
-            return match.group(1)
+        match1 = re.search(r"MIC=([A-Z]{4})&", href.upper())
+        match2 = re.search(r"-([A-Z]{4})\.html", href.upper())
+        if match1:
+            return match1.group(1)
+        if match2:
+            return match2.group(1)
 
     return fallback
 
