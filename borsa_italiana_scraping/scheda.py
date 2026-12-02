@@ -401,7 +401,9 @@ def ottieni_scheda(
 
         # Controlla se la pagina esiste
         testo_pagina = soup.get_text(" ", strip=True)
-        if any(msg in testo_pagina for msg in ("Page not found", "Pagina non trovata", "404")):
+        # La ricerca per "404" e' troppo generica e rileva errori anche per schede valide. Rimosso.
+        # if any(msg in testo_pagina for msg in ("Page not found", "Pagina non trovata", "404")):
+        if any(msg in testo_pagina for msg in ("Page not found", "Pagina non trovata")):
             raise StrumentoNonTrovato(f"Pagina scheda non trovata per ISIN '{isin}'")
 
         # Determina tipo dall'URL finale (dopo redirect)
