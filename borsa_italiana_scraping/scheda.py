@@ -379,7 +379,8 @@ def ottieni_scheda(
     try:
         if url_diretto:
             # URL canonico già risolto: niente pagina universale, niente redirect.
-            soup, url_finale = sessione.get_html_con_url(url_diretto, params={"lang": lingua})
+            # Rimuovi $lang='xx' se gia' esiste.
+            soup, url_finale = sessione.get_html_con_url(url_diretto.split("&lang")[0], params={"lang": lingua})
         else:
             # Scarica la pagina scheda (segue redirect automatico)
             parametri: dict[str, str] = {"code": isin, "lang": lingua}

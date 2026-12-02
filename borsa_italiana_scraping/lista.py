@@ -113,15 +113,24 @@ def _estrai_link_for_isin(cella: BeautifulSoup) -> str | None:
 def _estrai_mic_da_link(cella: BeautifulSoup, fallback: str = "MOTX") -> str:
     """Estrae il MIC da un link, ad esempio IT...-MOTX.html.
 
+    Due tipi di URL sono contemplati:
+    URL diretta: "https://www.borsaitaliana.it/borsa/obbligazioni/mot/euro-obbligazioni/scheda/BE0000340498-MOTX.html?lang=it"
+    URL di ricerca: "https://www.borsaitaliana.it/borsa/search/scheda.html?code=IT0005066144&mic=XMOT&lang=it"
+
     Il fallback MOTX mantiene il comportamento storico di lista_btp().
     Se una categoria usa un diverso mercato, il relativo link deve esporre
     il MIC oppure il fallback va specificato nella chiamata al parser.
     """
+
     for link in cella.find_all("a"):
         href = str(link.get("href", ""))
-        match = re.search(r"-([A-Z]{4})\.html", href.upper())
+        if href.find("/scheda/") > -1:
+            match = re.search(r"MIC=([A-Z]{4})&", href.upper())
+        else:
+            match = re.search(r"-([A-Z]{4})\.html", href.upper())
         if match:
             return match.group(1)
+
     return fallback
 
 
