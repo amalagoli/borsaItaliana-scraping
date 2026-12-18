@@ -125,6 +125,7 @@ class SchedaStrumento:
     apertura: Decimal | None = None  # Opening price
     minimo_giorno: Decimal | None = None  # Day Low
     massimo_giorno: Decimal | None = None  # Day High
+    fase_mercato: str | None = None
     volume_totale: Decimal | None = None  # Volume totale
     controvalore: Decimal | None = None  # Notional
 
@@ -148,7 +149,7 @@ class SchedaStrumento:
     convenzione_giorni: str | None = None  # ACT/ACT (ICMA), 30/360, ...
     struttura_bond: str | None = None  # Fixed Rate, Structured Interest Rate...
     outstanding: Decimal | None = None  # Ammontare in circolazione
-    tipologia: str | None = None
+    tipologia: str | None = None  # Italian Government Bonds, Corporate, ...
     prezzo_ufficiale: Decimal | None = None
     data_prezzo_ufficiale: date | None = None  # Italian Government Bonds, Corporate, ...
     prezzo_riferimento: Decimal | None = None  # Reference price
@@ -158,7 +159,8 @@ class SchedaStrumento:
 
     # --- Campi specifici azioni (None per obbligazioni) ---
     settore: str | None = None
-    capitalizzazione: Decimal | None = None
+    capitalizzazione: Decimal | None = None  # in unità della valuta, dalla pagina dati-completi
+    ticker: str | None = None
     ticker: str | None = None
     performance_1m: Decimal | None = None
     performance_6m: Decimal | None = None
